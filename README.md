@@ -1,32 +1,36 @@
-## Overview
-Respiratory distress syndrome (RDS) remains a leading cause of morbidity and mortality in premature infants, often requiring timely exogenous surfactant therapy. Current clinical decision-making for surfactant administration and dosing is challenging due to the integration of heterogeneous clinical, imaging, and laboratory data.
+# PreSurf-XAI
 
-PreSurf-XAI is an explainable machine learning framework designed to support early, personalized decisions regarding surfactant therapy in preterm neonates (≤34 weeks' gestation). The framework addresses two sequential clinical questions:
+PreSurf-XAI is a research pipeline for modeling documented surfactant administration in preterm infants admitted to the NICU for respiratory distress.
 
-Will the infant require surfactant therapy? (binary prediction)
+- **Stage 1** uses CatBoost to estimate whether at least one dose was administered. The intended prediction time is after NICU admission and before the first dose.
+- **Stage 2** uses Random Forest to explore one versus two documented doses among treated infants. This is an exploratory dose-count analysis.
 
-How many surfactant doses will be needed? (multiclass prediction: 0, 1, or 2 doses)
+## Run the corrected analysis
 
-## Key Features: 
-Two-stage explainable architecture combining CatBoost (binary) and Random Forest with SMOTE (multiclass)
+Use Python 3.14 and install the pinned dependencies:
 
-High predictive performance with built-in interpretability via SHAP analysis and feature importance
+```bash
+python -m pip install -r analysis/requirements.txt
+```
 
-Clinically actionable outputs designed for NICU decision support
+With institutional authorization and access to the matching encoded and source workbooks, run:
 
-Handles class imbalance using synthetic oversampling techniques
+```bash
+python analysis/run_corrected_analysis.py --encoded /path/to/encoded.xlsx --raw /path/to/source.xlsx --output /path/to/new-results
+```
 
-## Key Predictive Features
-Surfactant Requirement Prediction
-FiO₂ at admission
-Gestational age
-Head circumference
-Respiratory distress at birth
-Base excess
+The workbooks must align in row order. The encoded workbook must include `Patient_ID`, `Surfactant_Group`, `Surfactant_Administered` (0, 1, or 2), `Treatment_Type`, and the predictor columns. See the script for the restricted predictor list and data checks. The output directory must be new.
 
-## Dose Number Prediction
-FiO₂ at admission
-5-minute Apgar score
-Base excess
-Gravidity
-Multiple birth (twin/triplet)
+For exact reproduction of the study run, use the authorized study workbooks and include `--group-overrides /path/to/reviewed-overrides.csv`. The private overrides file has one column named `data_row`, with 1-based data-row positions excluding the header. Each entry must come from clinical record verification. Keep paths, workbooks, and the override file outside this public repository.
+
+## Evaluation and results
+
+The analysis uses a shared, patient-grouped holdout, nested grouped cross-validation, and training-fold preprocessing. It compares a broad retrospective predictor set with a restricted provisional early predictor set. The broad predictor set includes respiratory and care-process variables. The analysis reports cluster-bootstrap intervals, calibration, and grouped SHAP summaries.
+
+Classification metrics use a reference probability cutoff of 0.50. The script writes `evaluation.json` and `roc_and_calibration.png` to the chosen local output directory.
+
+Stage 1 targets observed treatment under local practice. Clinical use would require prospective timing verification and external validation. Stage 2 does not establish a rule for repeat dosing.
+
+## Data access
+
+Study workbooks and study results are kept outside this public repository. Requests for patient-level data should be directed to the corresponding author and are subject to institutional approval, applicable data-sharing agreements, and ethics requirements.
