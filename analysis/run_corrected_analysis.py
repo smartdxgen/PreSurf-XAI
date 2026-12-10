@@ -44,6 +44,52 @@ EARLY = [
 ]
 
 
+RAW_AUDIT_FIELDS = (
+    'Surfactant receiving group',
+    'ID',
+    'Date',
+    'Gestational age(weeks)',
+    'Gestational age(Days)',
+    'Maternal age (years)',
+    'Gravida',
+    'Parity',
+    "Mother's education level",
+    'Mode of delivery (natural or cesarean section)',
+    "Pregnant mother's job",
+    'Maternal diabetes',
+    'Type of treatment',
+    'Maternal blood pressure status during pregnancy',
+    'Smoking/Drug pregnancy?',
+    'PROM',
+    'chorioamnionitis',
+    'History of premature birth',
+    'Antenatal steroid',
+    'Amount of amniotic fluid',
+    'Growth',
+    'Fetal distress (FD)',
+    'In vitro fertilization',
+    'Multiple birth',
+    'gender',
+    ' weight at birth',
+    'height at birth',
+    'head circumference at birth',
+    'breathing condition at birth',
+    'Presence of respiratory distress',
+    'Resuscitation at birth',
+    'Oxygen usage',
+    'CPAP Usage',
+    'Positive pressure ventilation usage',
+    'Tracheal intubation',
+    'Cardiac compression',
+    'Medication usage',
+    '1-min Apgar score',
+    '5-min Apgar score',
+    'Umbilical cord PH',
+    'base excess',
+    'Respiratory oxygen concentration (FIO2)',
+    'Surfactant administeration',
+)
+
 def assign_analysis_groups(frame, overrides_file):
     groups, original_ids = pd.factorize(frame[GROUP], sort=True)
     if overrides_file is None:
@@ -79,8 +125,20 @@ def read_inputs(encoded_file, raw_file, overrides_file):
     if not raw["ID"].equals(frame[GROUP]):
         raise ValueError("The original and encoded workbook IDs differ in row order.")
     frame = assign_analysis_groups(frame, overrides_file)
-    raw_missing = raw.iloc[:, 1::2].isna().sum()
+    missing_raw_columns = set(RAW_AUDIT_FIELDS) - set(raw.columns)
+    if missing_raw_columns:
+        raise ValueError(f"Missing source audit fields: {sorted(missing_raw_columns)}")
+    raw_missing = raw.loc[:, list(RAW_AUDIT_FIELDS)].isna().sum()
     encoded_missing = frame.isna().sum()
+    diabetes = raw["Maternal diabetes"].isin(["Gestational diabetes", "Diabetes mellitus"])
+    treatment_blank = raw["Type of treatment"].isna()
+    diabetes_treatment_audit = {
+        "diabetes_records": int(diabetes.sum()),
+        "blank_in_diabetes_records": int((diabetes & treatment_blank).sum()),
+        "recorded_in_diabetes_records": int((diabetes & ~treatment_blank).sum()),
+        "blank_in_no_diabetes_records": int((~diabetes & treatment_blank).sum()),
+        "recorded_in_no_diabetes_records": int((~diabetes & ~treatment_blank).sum()),
+    }
     treatment_encoding = pd.crosstab(
         raw["Type of treatment"].isna().rename("source_blank"),
         frame["Treatment_Type"],
@@ -94,8 +152,9 @@ def read_inputs(encoded_file, raw_file, overrides_file):
         "ids_with_differing_dose_labels": int(frame.groupby(GROUP)[DOSE].nunique().gt(1).sum()),
         "design_group_by_documented_dose": pd.crosstab(frame[DESIGN_GROUP], frame[DOSE]).to_dict(orient="index"),
         "raw_missing_by_field": raw_missing.to_dict(),
+        "diabetes_treatment_applicability": diabetes_treatment_audit,
         "encoded_missing_by_field": encoded_missing.to_dict(),
-        "raw_fields_over_20_percent_missing": raw_missing[raw_missing.gt(0.20 * len(raw))].to_dict(),
+        "raw_fields_over_20_percent_blank": raw_missing[raw_missing.gt(0.20 * len(raw))].to_dict(),
         "treatment_type_encoding_by_raw_missingness": treatment_encoding.to_dict(orient="index"),
     }
     audit["numeric_summary_by_documented_dose"] = {
@@ -354,11 +413,10 @@ def python_number(value):
 
 
 def main():
-    directory = Path(__file__).resolve().parent
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--encoded", type=Path, default=directory.parent / "Data" / "RDS_encoded_data.xlsx")
-    parser.add_argument("--raw", type=Path, default=directory.parent / "Data" / "main_data.xlsx")
-    parser.add_argument("--output", type=Path, default=directory / "corrected_results_reviewed")
+    parser.add_argument("--encoded", type=Path, required=True)
+    parser.add_argument("--raw", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
     parser.add_argument(
         "--group-overrides", type=Path,
         help="Private CSV listing source data rows independently verified to need separate groups.",
@@ -417,7 +475,7 @@ def main():
             "Stage 2 is exploratory and evaluated among patients with observed administration.",
             "The provisional early features come from field names. Verify availability against timestamps.",
             "The broad feature set includes care-process signals and serves as a retrospective comparison.",
-            "Treatment_Type was excluded because 406 raw cells were blank and the encoded zero mixes blank and observed entries.",
+            "Treatment_Type was excluded as conditional on maternal diabetes. Raw blanks must be interpreted by applicability, and encoded zero combines distinct source states.",
             "No clinical operating threshold was established. Class metrics use the reference cutoff of 0.5.",
             "Calibration describes this sampled cohort and should not be transported directly to routine practice.",
         ],
