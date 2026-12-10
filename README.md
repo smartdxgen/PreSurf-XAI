@@ -31,6 +31,16 @@ Classification metrics use a reference probability cutoff of 0.50. The script wr
 
 Stage 1 targets observed treatment under local practice. Clinical use would require prospective timing verification and external validation. Stage 2 does not establish a rule for repeat dosing.
 
+## Exploratory operating points
+
+After fitting the primary models, reproduce the development-only logistic recalibration and Youden cutoff selection for Stage 1 and the alternative-cutoff comparison for Stage 2:
+
+```bash
+python analysis/run_exploratory_operating_points.py --encoded /path/to/encoded.xlsx --raw /path/to/source.xlsx --group-overrides /path/to/reviewed-overrides.csv --output /path/to/operating-points.json
+```
+
+The command writes aggregate results to a new file. Use `--stage 1` or `--stage 2` to run a single analysis. These operating points are exploratory.
+
 ## Data access
 
 Study workbooks and study results are kept outside this public repository. Requests for patient-level data should be directed to the corresponding author and are subject to institutional approval, applicable data-sharing agreements, and ethics requirements.
