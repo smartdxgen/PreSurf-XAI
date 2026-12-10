@@ -30,8 +30,10 @@ def classification(y, scores, cutoff):
                 specificity=float((~prediction[~y]).mean()))
 
 
-def stage_two(y, scores, groups, cutoff, repetitions):
+def bootstrap_operating_points(y, scores, groups, cutoff, repetitions, stage):
     indices = list(core.patient_bootstrap_indices(y, groups, repetitions))
+
+    negative, positive = ("one", "two") if stage == 2 else ("none", "any")
 
     def summarize(threshold):
         point = classification(y, scores, threshold)
@@ -42,14 +44,14 @@ def stage_two(y, scores, groups, cutoff, repetitions):
         return dict(threshold=threshold, metrics=point, ci=intervals,
                     matrix=confusion_matrix(y, predicted, labels=[False, True]).tolist(),
                     classes=classification_report(y, predicted, labels=[False, True],
-                        target_names=["one", "two"], output_dict=True, zero_division=0)), samples
+                        target_names=[negative, positive], output_dict=True, zero_division=0)), samples
 
     baseline, base_samples = summarize(0.5)
     alternative, alt_samples = summarize(cutoff)
     delta = {k: np.quantile([a[k] - b[k] for b, a in zip(base_samples, alt_samples, strict=True)],
                            [0.025, 0.975]).tolist() for k in baseline["metrics"]}
     auc_samples = [roc_auc_score(y[i], scores[i]) for i in indices]
-    return dict(auroc=roc_auc_score(y, scores), auroc_ci=np.quantile(auc_samples, [0.025, 0.975]).tolist(),
+    return dict(valid_bootstrap_replicates=len(indices), auroc=roc_auc_score(y, scores), auroc_ci=np.quantile(auc_samples, [0.025, 0.975]).tolist(),
                 baseline=baseline, alternative=alternative, paired_delta_ci=delta)
 
 
@@ -74,7 +76,7 @@ def evaluate(frame, features, train, test, stage, repetitions):
     scores = final.predict_proba(x.iloc[test])[:, 1]
     cutoff, objective = select_cutoff(dev_y, oof)
     if stage == 2:
-        result = stage_two(test_y, scores, groups[test], cutoff, repetitions)
+        result = bootstrap_operating_points(test_y, scores, groups[test], cutoff, repetitions, stage)
         result["oof_youden"] = objective
         return result
 
@@ -89,8 +91,7 @@ def evaluate(frame, features, train, test, stage, repetitions):
                 calibration_model_intercept=float(recalibrator.intercept_[0]),
                 calibration_model_slope=float(recalibrator.coef_[0, 0]),
                 oof_youden_cutoff=cutoff, oof_youden=objective,
-                reference=classification(test_y, scores, 0.5),
-                selected=classification(test_y, scores, cutoff))
+                operating_points=bootstrap_operating_points(test_y, scores, groups[test], cutoff, repetitions, stage))
 
 
 def main():
